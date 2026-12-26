@@ -1,0 +1,13 @@
+[Unit]
+Description=Kafka packet relay for AP client .%i
+After=kafka.service network.target
+Wants=kafka.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+StateDirectory=ap-relay
+ExecStartPre=/usr/local/sbin/ap-net.sh up %i
+ExecStart=/usr/local/bin/ap-relay run %i 32000 64000
+Restart=always
+RestartSec=2

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kafka packet queue: protocols</title>
+<style>
+:root{--bg:#ffffff;--ink:#191919;--muted:#666666;--grid:#e8e8e8;
+--tcp:#257de0;--udp:#f47230;--icmp:#00b894;--esp:#f2a600;--gre:#ee7fac;--igmp:#008a17;--ah:#6a4ce2;--sctp:#ec4647;--other:#8a8a8a}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#efefef;--muted:#9c9c9c;--grid:#333333;
+--tcp:#338ced;--udp:#e76624;--icmp:#00a888;--esp:#d28e05;--gre:#e24d8b;--igmp:#0aac23;--ah:#9887ef;--sctp:#eb6263;--other:#8a8a8a}}
+body{margin:0;padding:20px;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:0 0 4px;font-weight:600}
+p{margin:0 0 12px;color:var(--muted)}
+.row{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.key{display:inline-flex;align-items:center;gap:6px}
+.key i{width:14px;height:3px;border-radius:2px;display:inline-block}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+svg{width:100%;height:200px;display:block;overflow:visible}
+svg text{fill:var(--muted);font-size:11px}
+#tip{position:fixed;pointer-events:none;background:var(--bg);border:1px solid var(--grid);border-radius:6px;padding:6px 8px;display:none;box-shadow:0 2px 8px #0003}
+@media (max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+table{border-collapse:collapse;margin-top:24px;font-variant-numeric:tabular-nums}
+th,td{padding:4px 12px;text-align:right;border-bottom:1px solid var(--grid)}
+th:first-child,td:first-child{text-align:left}
+</style>
+</head>
+<body>
+<h1>Kafka packet queue, by protocol</h1>
+<p id="status">Waiting for data.</p>
+<div class="row"><label>Client <select id="client"><option value="">all clients</option></select></label><span id="legend" class="row" style="margin:0"></span></div>
+<div class="grid" id="charts"></div>
+<table><thead><tr><th>Queue (topic)</th><th>Packets</th><th>Bytes</th><th>Average wait, ms</th><th>Repeats dropped</th></tr></thead><tbody id="rows"></tbody></table>
+<div id="tip"></div>
+<script>
+const PROTOS=["tcp","udp","icmp","esp","gre","igmp","ah","sctp","other"];
+const CHARTS=[["down","kbps","Download, kbit/s"],["up","kbps","Upload, kbit/s"],
+["down","pps","Download, packets/s"],["up","pps","Upload, packets/s"],
+["down","waitMs","Download, average wait in queue, ms"],["up","waitMs","Upload, average wait in queue, ms"]];
+const H=200,L=44,B=18,T=6;
+const $=id=>document.getElementById(id);
+const el=(tag,attrs={},text)=>{const n=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const k in attrs)n.setAttribute(k,attrs[k]);if(text!=null)n.textContent=text;return n};
+const parse=t=>{const m=/^client(\d+)_(up|down)_([a-z]+)$/.exec(t);return m&&{client:m[1],dir:m[2],proto:m[3]}};
+let data={samples:[],totals:{}};
+
+function series(dir,metric,client){
+  const out={};
+  data.samples.forEach((s,i)=>{
+    const sum={},weight={};
+    for(const [topic,v] of Object.entries(s.topics)){
+      const p=parse(topic);
+      if(!p||p.dir!==dir||(client&&p.client!==client))continue;
+      if(metric==="waitMs"){sum[p.proto]=(sum[p.proto]||0)+v.waitMs*v.pps;weight[p.proto]=(weight[p.proto]||0)+v.pps}
+      else sum[p.proto]=(sum[p.proto]||0)+v[metric];
+    }
+    for(const proto in sum){
+      out[proto]??=new Array(data.samples.length).fill(0);
+      out[proto][i]=metric==="waitMs"?(weight[proto]?sum[proto]/weight[proto]:0):sum[proto];
+    }
+  });
+  return out;
+}
+
+const nice=v=>{const p=10**Math.floor(Math.log10(v));return [1,2,5,10].map(m=>m*p).find(x=>x>=v)};
+
+function draw(box,dir,metric,client){
+  const s=series(dir,metric,client),n=data.samples.length,svg=box.querySelector("svg");
+  svg.replaceChildren();
+  const W=Math.max(320,Math.round(svg.getBoundingClientRect().width));
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  const names=PROTOS.filter(p=>s[p]);
+  const max=nice(Math.max(1,...names.flatMap(p=>s[p])));
+  const end=n?data.samples[n-1].t:0;
+  const x=i=>L+(W-L)*(1-(end-data.samples[i].t)/300);
+  const y=v=>T+(H-B-T)*(1-v/max);
+  for(const f of [0,.5,1]){
+    svg.append(el("line",{x1:L,x2:W,y1:y(max*f),y2:y(max*f),stroke:"var(--grid)"}),el("text",{x:L-6,y:y(max*f)+4,"text-anchor":"end"},+(max*f).toFixed(1)));
+  }
+  for(const [at,label] of [[L,"5 min ago"],[W,"now"]])svg.append(el("text",{x:at,y:H-4,"text-anchor":at===L?"start":"end"},label));
+  if(!names.length)svg.append(el("text",{x:(W+L)/2,y:H/2,"text-anchor":"middle"},"no packets yet"));
+  for(const p of names)svg.append(el("polyline",{fill:"none",stroke:`var(--${p})`,"stroke-width":2,"stroke-linejoin":"round","vector-effect":"non-scaling-stroke",points:s[p].map((v,i)=>`${x(i)},${y(v)}`).join(" ")}));
+  const cross=el("line",{y1:T,y2:H-B,stroke:"var(--muted)",visibility:"hidden"});
+  svg.append(cross);
+  svg.onmousemove=e=>{
+    if(!n)return;
+    const r=svg.getBoundingClientRect(),vb=svg.viewBox.baseVal,at=(e.clientX-r.left)/r.width*vb.width;
+    let i=0;for(let k=1;k<n;k++)if(Math.abs(x(k)-at)<Math.abs(x(i)-at))i=k;
+    cross.setAttribute("x1",x(i));cross.setAttribute("x2",x(i));cross.setAttribute("visibility","visible");
+    const tip=$("tip");
+    tip.replaceChildren(Object.assign(document.createElement("div"),{textContent:new Date(data.samples[i].t*1000).toLocaleTimeString()}),
+      ...names.map(p=>{const d=document.createElement("div");d.className="key";const c=document.createElement("i");c.style.background=`var(--${p})`;d.append(c,`${p}: ${s[p][i].toFixed(1)}`);const w=document.createElement("div");w.append(d);return w}));
+    tip.style.display="block";tip.style.left=Math.min(e.clientX+14,innerWidth-160)+"px";tip.style.top=e.clientY+14+"px";
+  };
+  svg.onmouseleave=()=>{cross.setAttribute("visibility","hidden");$("tip").style.display="none"};
+}
+
+const boxes=CHARTS.map(([dir,metric,title])=>{
+  const box=document.createElement("div");
+  box.append(Object.assign(document.createElement("h2"),{textContent:title}),el("svg",{role:"img","aria-label":title}));
+  $("charts").append(box);
+  return [box,dir,metric];
+});
+
+function render(){
+  const topics=Object.keys(data.totals).filter(parse).sort();
+  const clients=[...new Set(topics.map(t=>parse(t).client))];
+  const select=$("client");
+  for(const c of clients)if(![...select.options].some(o=>o.value===c))select.add(new Option("client "+c,c));
+  const seen=PROTOS.filter(p=>topics.some(t=>parse(t).proto===p));
+  $("legend").replaceChildren(...seen.map(p=>{const k=document.createElement("span");k.className="key";const i=document.createElement("i");i.style.background=`var(--${p})`;k.append(i,p);return k}));
+  for(const [box,dir,metric] of boxes)draw(box,dir,metric,select.value);
+  $("rows").replaceChildren(...topics.filter(t=>!select.value||parse(t).client===select.value).map(t=>{
+    const v=data.totals[t],tr=document.createElement("tr");
+    for(const cell of [t,v.packets.toLocaleString(),v.bytes.toLocaleString(),v.packets?(v.waitMs/v.packets).toFixed(1):"0",v.repeats.toLocaleString()])tr.append(Object.assign(document.createElement("td"),{textContent:cell}));
+    return tr;
+  }));
+}
+
+async function tick(){
+  try{
+    data=await (await fetch("data")).json();
+    $("status").textContent=`Live. Updated ${new Date().toLocaleTimeString()}. Last 5 minutes, 5 second average.`;
+    render();
+  }catch(e){$("status").textContent="No connection to the laptop. Check the ssh tunnel."}
+  setTimeout(tick,1000);
+}
+$("client").onchange=render;
+tick();
+</script>
+</body>
+</html>

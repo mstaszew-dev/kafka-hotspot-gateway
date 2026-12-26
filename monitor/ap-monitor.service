@@ -1,0 +1,14 @@
+[Unit]
+Description=Per-protocol Kafka chart page (localhost:8099)
+After=kafka.service
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/bin/python3 -I /opt/ap-monitor/serve.py
+Restart=on-failure
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,58 @@
+cabal-version:      3.0
+name:               ap-relay
+version:            0.1.0.0
+synopsis:           Per-client PPP frame relay over local Kafka (ap gateway)
+build-type:         Simple
+
+common warnings
+  ghc-options:      -Wall
+
+library
+  import:           warnings
+  exposed-modules:  ApRelay.Bucket,
+                    ApRelay.Consumer,
+                    ApRelay.Frame,
+                    ApRelay.Guard,
+                    ApRelay.Kafka,
+                    ApRelay.Producer,
+                    ApRelay.Stats,
+                    ApRelay.Topics,
+                    ApRelay.Tun
+  hs-source-dirs:   src
+  build-depends:    base,
+                    bytestring,
+                    containers,
+                    rdkafka-hs,
+                    stm,
+                    text,
+                    unix
+  default-language: GHC2024
+
+executable ap-relay
+  import:           warnings
+  main-is:          Main.hs
+  hs-source-dirs:   app
+  ghc-options:      -threaded
+  build-depends:    base,
+                    ap-relay,
+                    bytestring,
+                    containers,
+                    rdkafka-hs,
+                    text,
+                    time,
+                    unix
+  default-language: GHC2024
+
+test-suite spec
+  import:           warnings
+  type:             exitcode-stdio-1.0
+  main-is:          Spec.hs
+  hs-source-dirs:   test
+  build-depends:    base,
+                    ap-relay,
+                    bytestring,
+                    containers,
+                    directory,
+                    hspec,
+                    unix
+  default-language: GHC2024

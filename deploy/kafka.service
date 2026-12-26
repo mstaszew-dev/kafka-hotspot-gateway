@@ -1,0 +1,14 @@
+[Unit]
+Description=Kafka native broker (ap gateway, localhost only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kafka
+ExecStart=/opt/kafka-native/kafka.Kafka start --config /opt/kafka-native/config/server.properties -Dkafka.logs.dir=/var/log/kafka -Dlog4j2.configurationFile=file:/opt/kafka-native/config/log4j2.yaml
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
